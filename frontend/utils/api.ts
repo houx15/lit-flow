@@ -2,6 +2,7 @@
 
 import { Article, Project, Writing, Note } from '../types';
 import { getAIToken } from './aiAuth';
+import { getToken, removeToken } from './auth';
 
 // API Configuration
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8787';
@@ -13,13 +14,23 @@ async function apiCall<T>(
 ): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
 
-  // Get AI token and add to headers if it exists
+  // Get authentication token
+  const authToken = getToken();
+
+  // Get AI token
   const aiToken = getAIToken();
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...options?.headers as Record<string, string>,
   };
 
+  // Add authentication token if available
+  if (authToken) {
+    headers['Authorization'] = `Bearer ${authToken}`;
+  }
+
+  // Add AI token if available
   if (aiToken) {
     headers['X-AI-Token'] = aiToken;
   }
@@ -29,6 +40,13 @@ async function apiCall<T>(
       ...options,
       headers,
     });
+
+    // Handle 401 Unauthorized - token is invalid or expired
+    if (response.status === 401) {
+      removeToken(); // Clear invalid token
+      window.location.href = '/'; // Redirect to login
+      throw new Error('Unauthorized - Please login again');
+    }
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ error: 'Unknown error' }));

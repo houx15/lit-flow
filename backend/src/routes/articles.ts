@@ -1,7 +1,8 @@
 // Article Routes
 
 import { Hono } from 'hono';
-import { generateId, getCurrentTimestamp } from '../db';
+import { getCurrentTimestamp } from '../db';
+import { getUserId } from '../middleware/auth';
 import {
   Article,
   Note,
@@ -13,37 +14,56 @@ import {
 } from '../models/types';
 import { parseNotes, resolveNoteTags } from '../services/noteParser';
 import { fetchMetadata } from '../services/metadataFetcher';
-import { AppContext } from '../types';
+import { AppHonoContext } from '../types';
 
 export function createArticleRoutes() {
-  const app = new Hono<AppContext>();
+  const app = new Hono<AppHonoContext>();
 
   // GET /api/projects/:pid/articles - List articles with notes
   app.get('/:pid/articles', async c => {
     try {
-      const db = c.get('db');
-      const db = c.get('db');
-      const projectId = c.req.param('pid');
+      const db = c.env.DB;
+      const user_id = getUserId(c);
+      const projectId = Number(c.req.param('pid'));
 
-      const articles = await db.find<Article>('articles', {
-        filter: { project_id: projectId },
-        sort: { created_at: -1 },
-      });
+      if (isNaN(projectId)) return c.json({ error: 'Invalid project ID' }, 400);
 
-      // Fetch notes for all articles
-      const articlesWithNotes = await Promise.all(
-        articles.map(async article => {
-          const notes = await db.find<Note>('notes', {
-            filter: { article_id: article._id },
-            sort: { order: 1 },
-          });
+      const articlesResult = await db.prepare(
+        'SELECT * FROM articles WHERE project_id = ? AND user_id = ? ORDER BY created_at DESC'
+      )
+      .bind(projectId, user_id)
+      .all<any>(); // Use any to handle string authors before parsing
 
-          return {
-            ...article,
-            notes,
-          };
-        })
-      );
+      // Parse authors JSON
+      const articles = articlesResult.results.map(a => ({
+        ...a,
+        authors: a.authors ? JSON.parse(a.authors) : []
+      })) as Article[];
+
+      // Fetch notes for all articles (Optimized: 2 queries instead of N+1)
+      const notesResult = await db.prepare(
+        `SELECT n.* FROM notes n
+         JOIN articles a ON n.article_id = a.id
+         WHERE a.project_id = ? AND a.user_id = ?
+         ORDER BY n.order ASC`
+      )
+      .bind(projectId, user_id)
+      .all<Note>();
+
+      const allNotes = notesResult.results;
+      const notesByArticle = new Map<number, Note[]>();
+      
+      for (const note of allNotes) {
+        if (!notesByArticle.has(note.article_id)) {
+          notesByArticle.set(note.article_id, []);
+        }
+        notesByArticle.get(note.article_id)!.push(note);
+      }
+
+      const articlesWithNotes = articles.map(article => ({
+        ...article,
+        notes: notesByArticle.get(article.id!) || [],
+      }));
 
       return c.json({ articles: articlesWithNotes });
     } catch (error) {
@@ -55,9 +75,12 @@ export function createArticleRoutes() {
   // POST /api/projects/:pid/articles - Create article with notes
   app.post('/:pid/articles', async c => {
     try {
-      const db = c.get('db');
-      const projectId = c.req.param('pid');
+      const db = c.env.DB;
+      const user_id = getUserId(c);
+      const projectId = Number(c.req.param('pid'));
       const body = await c.req.json<CreateArticleRequest>();
+
+      if (isNaN(projectId)) return c.json({ error: 'Invalid project ID' }, 400);
 
       if (!body.url || !body.url.trim()) {
         return c.json({ error: 'URL is required' }, 400);
@@ -70,26 +93,38 @@ export function createArticleRoutes() {
       const now = getCurrentTimestamp();
 
       // Create article
-      const article: Article = {
-        _id: generateId(),
-        project_id: projectId,
-        url: body.url.trim(),
-        title: body.title.trim(),
-        authors: body.authors || [],
-        year: body.year,
-        journal: body.journal,
-        doi: body.doi,
-        created_at: now,
-        updated_at: now,
-      };
+      const articleResult = await db.prepare(
+        `INSERT INTO articles (user_id, project_id, url, title, authors, year, journal, doi, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         RETURNING *`
+      )
+      .bind(
+        user_id, 
+        projectId, 
+        body.url.trim(), 
+        body.title.trim(), 
+        JSON.stringify(body.authors || []), 
+        body.year || null, 
+        body.journal || null, 
+        body.doi || null, 
+        now, 
+        now
+      )
+      .first<any>();
 
-      await db.insertOne('articles', article);
+      if (!articleResult) throw new Error('Failed to create article');
+
+      const article: Article = {
+        ...articleResult,
+        authors: JSON.parse(articleResult.authors || '[]')
+      };
 
       // Parse and create notes
       const { notes, warnings } = await createNotesForArticle(
         db,
+        user_id,
         projectId,
-        article._id!,
+        article.id!,
         body.notes_raw || ''
       );
 
@@ -109,21 +144,34 @@ export function createArticleRoutes() {
   // GET /api/articles/:id - Get article details
   app.get('/:id', async c => {
     try {
-      const db = c.get('db');
-      const id = c.req.param('id');
+      const db = c.env.DB;
+      const user_id = getUserId(c);
+      const id = Number(c.req.param('id'));
 
-      const article = await db.findOne<Article>('articles', { _id: id });
+      if (isNaN(id)) return c.json({ error: 'Invalid article ID' }, 400);
 
-      if (!article) {
+      const articleResult = await db.prepare(
+        'SELECT * FROM articles WHERE id = ? AND user_id = ?'
+      )
+      .bind(id, user_id)
+      .first<any>();
+
+      if (!articleResult) {
         return c.json({ error: 'Article not found' }, 404);
       }
 
-      const notes = await db.find<Note>('notes', {
-        filter: { article_id: id },
-        sort: { order: 1 },
-      });
+      const article: Article = {
+        ...articleResult,
+        authors: JSON.parse(articleResult.authors || '[]')
+      };
 
-      return c.json({ article, notes });
+      const notes = await db.prepare(
+        'SELECT * FROM notes WHERE article_id = ? AND user_id = ? ORDER BY "order" ASC'
+      )
+      .bind(id, user_id)
+      .all<Note>();
+
+      return c.json({ article, notes: notes.results });
     } catch (error) {
       console.error('Error fetching article:', error);
       return c.json({ error: 'Failed to fetch article' }, 500);
@@ -133,60 +181,74 @@ export function createArticleRoutes() {
   // PUT /api/articles/:id - Update article
   app.put('/:id', async c => {
     try {
-      const db = c.get('db');
-      const id = c.req.param('id');
+      const db = c.env.DB;
+      const user_id = getUserId(c);
+      const id = Number(c.req.param('id'));
       const body = await c.req.json<UpdateArticleRequest>();
 
-      const article = await db.findOne<Article>('articles', { _id: id });
+      if (isNaN(id)) return c.json({ error: 'Invalid article ID' }, 400);
 
-      if (!article) {
+      const existing = await db.prepare(
+        'SELECT id FROM articles WHERE id = ? AND user_id = ?'
+      )
+      .bind(id, user_id)
+      .first();
+
+      if (!existing) {
         return c.json({ error: 'Article not found' }, 404);
       }
 
-      const update: any = {
-        updated_at: getCurrentTimestamp(),
+      // Dynamic Update Query
+      let query = 'UPDATE articles SET updated_at = ?';
+      const params: any[] = [getCurrentTimestamp()];
+
+      if (body.url !== undefined) { query += ', url = ?'; params.push(body.url.trim()); }
+      if (body.title !== undefined) { query += ', title = ?'; params.push(body.title.trim()); }
+      if (body.authors !== undefined) { query += ', authors = ?'; params.push(JSON.stringify(body.authors)); }
+      if (body.year !== undefined) { query += ', year = ?'; params.push(body.year); }
+      if (body.journal !== undefined) { query += ', journal = ?'; params.push(body.journal); }
+      if (body.doi !== undefined) { query += ', doi = ?'; params.push(body.doi); }
+
+      query += ' WHERE id = ? AND user_id = ? RETURNING *';
+      params.push(id, user_id);
+
+      const updatedResult = await db.prepare(query).bind(...params).first<any>();
+      const updated: Article = {
+        ...updatedResult,
+        authors: JSON.parse(updatedResult.authors || '[]')
       };
-
-      if (body.url !== undefined) update.url = body.url.trim();
-      if (body.title !== undefined) update.title = body.title.trim();
-      if (body.authors !== undefined) update.authors = body.authors;
-      if (body.year !== undefined) update.year = body.year;
-      if (body.journal !== undefined) update.journal = body.journal;
-      if (body.doi !== undefined) update.doi = body.doi;
-
-      await db.updateOne('articles', {
-        filter: { _id: id },
-        update: { $set: update },
-      });
 
       let notes: Note[] = [];
       let warnings: NoteWarning[] = [];
 
       // Re-parse notes if notes_raw is provided
       if (body.notes_raw !== undefined) {
-        // Delete old notes
-        await db.deleteMany('notes', { article_id: id });
+        // Delete old notes (cascades to note_tags)
+        await db.prepare('DELETE FROM notes WHERE article_id = ? AND user_id = ?')
+          .bind(id, user_id)
+          .run();
 
         // Create new notes
         const result = await createNotesForArticle(
           db,
-          article.project_id,
+          user_id,
+          updated.project_id,
           id,
           body.notes_raw
         );
         notes = result.notes;
         warnings = result.warnings;
       } else {
-        notes = await db.find<Note>('notes', {
-          filter: { article_id: id },
-          sort: { order: 1 },
-        });
+        const notesResult = await db.prepare(
+          'SELECT * FROM notes WHERE article_id = ? AND user_id = ? ORDER BY "order" ASC'
+        )
+        .bind(id, user_id)
+        .all<Note>();
+        notes = notesResult.results;
       }
 
-      const updated = await db.findOne<Article>('articles', { _id: id });
-
       const response: ArticleResponse = {
-        article: updated!,
+        article: updated,
         notes,
         warnings,
       };
@@ -201,20 +263,23 @@ export function createArticleRoutes() {
   // DELETE /api/articles/:id - Delete article
   app.delete('/:id', async c => {
     try {
-      const db = c.get('db');
-      const id = c.req.param('id');
+      const db = c.env.DB;
+      const user_id = getUserId(c);
+      const id = Number(c.req.param('id'));
 
-      const article = await db.findOne<Article>('articles', { _id: id });
+      if (isNaN(id)) return c.json({ error: 'Invalid article ID' }, 400);
 
-      if (!article) {
+      const result = await db.prepare(
+        'DELETE FROM articles WHERE id = ? AND user_id = ?'
+      )
+      .bind(id, user_id)
+      .run();
+
+      if (result.meta.changes === 0) {
         return c.json({ error: 'Article not found' }, 404);
       }
-
-      // Delete article and notes
-      await Promise.all([
-        db.deleteOne('articles', { _id: id }),
-        db.deleteMany('notes', { article_id: id }),
-      ]);
+      
+      // Notes are deleted via ON DELETE CASCADE
 
       return c.json({ success: true });
     } catch (error) {
@@ -226,7 +291,6 @@ export function createArticleRoutes() {
   // POST /api/metadata/fetch - Fetch metadata from URL
   app.post('/metadata/fetch', async c => {
     try {
-      const db = c.get('db');
       const body = await c.req.json<{ url: string }>();
 
       if (!body.url) {
@@ -247,20 +311,23 @@ export function createArticleRoutes() {
 
 // Helper function to create notes for an article
 async function createNotesForArticle(
-  db: MongoDBClient,
-  projectId: string,
-  articleId: string,
+  db: D1Database,
+  user_id: string,
+  projectId: number,
+  articleId: number,
   notesRaw: string
 ): Promise<{ notes: Note[]; warnings: NoteWarning[] }> {
   const parsedNotes = parseNotes(notesRaw);
 
   // Get existing tags
-  let tags = await db.find<Tag>('tags', {
-    filter: { project_id: projectId },
-    sort: { lft: 1 },
-  });
-
-  let tagMap = new Map(tags.map(tag => [tag.name, tag._id!]));
+  const tagsResult = await db.prepare(
+    'SELECT * FROM tags WHERE project_id = ? AND user_id = ?'
+  )
+  .bind(projectId, user_id)
+  .all<Tag>();
+  
+  let tags = tagsResult.results;
+  let tagMap = new Map(tags.map(tag => [tag.name, tag.id!]));
 
   // Resolve tag IDs (first pass)
   let resolvedNotes = resolveNoteTags(parsedNotes, tagMap);
@@ -280,38 +347,28 @@ async function createNotesForArticle(
     const maxRgt = tags.length > 0 ? Math.max(...tags.map(t => t.rgt)) : 0;
     let counter = maxRgt + 1;
 
-    const newTags: Tag[] = [];
+    const newTagsStmt = db.prepare(`
+      INSERT INTO tags (user_id, project_id, name, lft, rgt, depth, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      RETURNING id, name
+    `);
+
     for (const tagName of allUnknownTags) {
       const lft = counter++;
       const rgt = counter++;
 
-      const newTag: Tag = {
-        _id: generateId(),
-        project_id: projectId,
-        name: tagName,
-        lft,
-        rgt,
-        depth: 0, // Top-level tag
-        created_at: now,
-      };
-
-      newTags.push(newTag);
-      createdTags.push(tagName);
+      const result = await newTagsStmt
+        .bind(user_id, projectId, tagName, lft, rgt, 0, now)
+        .first<{ id: number, name: string }>();
+      
+      if (result) {
+        tagMap.set(result.name, result.id);
+        createdTags.push(result.name);
+      }
     }
 
-    // Insert new tags
-    if (newTags.length > 0) {
-      await db.insertMany('tags', newTags);
-
-      // Refresh tag map
-      tags = await db.find<Tag>('tags', {
-        filter: { project_id: projectId },
-      });
-      tagMap = new Map(tags.map(tag => [tag.name, tag._id!]));
-
-      // Re-resolve with updated tag map
-      resolvedNotes = resolveNoteTags(parsedNotes, tagMap);
-    }
+    // Re-resolve with updated tag map
+    resolvedNotes = resolveNoteTags(parsedNotes, tagMap);
   }
 
   // Create warnings for auto-created tags
@@ -324,27 +381,54 @@ async function createNotesForArticle(
     });
   }
 
-  // Insert notes
+  // Insert notes and note_tags
   const now = getCurrentTimestamp();
   const notes: Note[] = [];
+  
+  const insertNoteStmt = db.prepare(`
+    INSERT INTO notes (user_id, project_id, article_id, content, "order", created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    RETURNING *
+  `);
 
-  for (let i = 0; i < resolvedNotes.length; i++) {
-    const note: Note = {
-      _id: generateId(),
-      project_id: projectId,
-      article_id: articleId,
-      content: resolvedNotes[i].content,
-      tag_ids: resolvedNotes[i].tag_ids,
-      order: i,
-      created_at: now,
-      updated_at: now,
-    };
+  const insertNoteTagStmt = db.prepare(`
+    INSERT INTO note_tags (note_id, tag_id) VALUES (?, ?)
+  `);
 
-    notes.push(note);
+  // Create a map for quick tag lookup by ID
+  const tagById = new Map<number, Tag>();
+  // Fetch latest tags to ensure we have all (including newly created ones)
+  if (createdTags.length > 0) {
+      const latestTagsResult = await db.prepare('SELECT * FROM tags WHERE project_id = ? AND user_id = ?').bind(projectId, user_id).all<Tag>();
+      latestTagsResult.results.forEach(t => tagById.set(t.id!, t));
+  } else {
+      tags.forEach(t => tagById.set(t.id!, t));
   }
 
-  if (notes.length > 0) {
-    await db.insertMany('notes', notes);
+  for (let i = 0; i < resolvedNotes.length; i++) {
+    const noteData = resolvedNotes[i];
+    
+    const noteResult = await insertNoteStmt
+      .bind(user_id, projectId, articleId, noteData.content, i, now, now)
+      .first<Note>();
+    
+    if (noteResult) {
+      const noteTags: Tag[] = [];
+      // Insert tags for this note
+      if (noteData.tag_ids.length > 0) {
+        const tagPromises = noteData.tag_ids.map(tagId => {
+           const tag = tagById.get(tagId);
+           if (tag) noteTags.push(tag);
+           return insertNoteTagStmt.bind(noteResult.id, tagId).run();
+        });
+        await Promise.all(tagPromises);
+      }
+      
+      notes.push({
+          ...noteResult,
+          tags: noteTags
+      });
+    }
   }
 
   return { notes, warnings };

@@ -3,10 +3,23 @@ main = "src/index.ts"
 compatibility_date = "2023-12-01"
 
 # Environment variables (set via wrangler secret)
-# MONGODB_DATA_API_URL, MONGODB_API_KEY, OPENAI_API_KEY, etc.
+# OPENAI_API_KEY, etc.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "litflow-db"
+database_id = "YOUR_DATABASE_ID_HERE" # Run: npx wrangler d1 create litflow-db
 
 [env.production]
 name = "litflow-backend"
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "litflow-db"
+database_id = "YOUR_DATABASE_ID_HERE"
 
 [env.development]
 name = "litflow-backend-dev"
+[[env.development.d1_databases]]
+binding = "DB"
+database_name = "litflow-db-dev"
+database_id = "YOUR_DEV_DATABASE_ID_HERE" # Run: npx wrangler d1 create litflow-db-dev

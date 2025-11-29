@@ -1,11 +1,15 @@
 // Hono context types
 
 import { Context } from 'hono';
-import { MongoDBClient } from './db';
+// import { D1Database } from '@cloudflare/workers-types'; // Implicitly available
 
 export interface AppContext {
+  Bindings: {
+    DB: D1Database;
+    OPENAI_API_KEY: string;
+  };
   Variables: {
-    db: MongoDBClient;
+    // Add any custom variables here if needed
   };
 }
 

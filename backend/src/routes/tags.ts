@@ -1,30 +1,35 @@
 // Tag Routes
 
 import { Hono } from 'hono';
-import { generateId, getCurrentTimestamp } from '../db';
-import { Tag, Note, UpdateTagsRequest, UpdateTagsResponse, TagWarning } from '../models/types';
+import { getCurrentTimestamp } from '../db';
+import { Tag, UpdateTagsRequest, UpdateTagsResponse, TagWarning } from '../models/types';
 import {
   parseMarkdownToNestedSet,
   nestedSetToMarkdown,
   diffTags,
 } from '../services/tagParser';
-import { AppContext } from '../types';
+import { AppHonoContext } from '../types';
+import { getUserId } from '../middleware/auth';
 
 export function createTagRoutes() {
-  const app = new Hono<AppContext>();
+  const app = new Hono<AppHonoContext>();
 
   // GET /api/projects/:pid/tags - Get tag tree as markdown
   app.get('/:pid/tags', async c => {
     try {
-      const db = c.get('db');
-      const projectId = c.req.param('pid');
+      const db = c.env.DB;
+      const projectId = Number(c.req.param('pid'));
+      const user_id = getUserId(c);
 
-      const tags = await db.find<Tag>('tags', {
-        filter: { project_id: projectId },
-        sort: { lft: 1 },
-      });
+      if (isNaN(projectId)) return c.json({ error: 'Invalid project ID' }, 400);
 
-      const markdown = nestedSetToMarkdown(tags);
+      const tags = await db.prepare(
+        'SELECT * FROM tags WHERE project_id = ? AND user_id = ? ORDER BY lft ASC'
+      )
+      .bind(projectId, user_id)
+      .all<Tag>();
+
+      const markdown = nestedSetToMarkdown(tags.results);
 
       return c.json({ markdown });
     } catch (error) {
@@ -36,15 +41,19 @@ export function createTagRoutes() {
   // GET /api/projects/:pid/tags/list - Get tags list with IDs
   app.get('/:pid/tags/list', async c => {
     try {
-      const db = c.get('db');
-      const projectId = c.req.param('pid');
+      const db = c.env.DB;
+      const projectId = Number(c.req.param('pid'));
+      const user_id = getUserId(c);
 
-      const tags = await db.find<Tag>('tags', {
-        filter: { project_id: projectId },
-        sort: { lft: 1 },
-      });
+      if (isNaN(projectId)) return c.json({ error: 'Invalid project ID' }, 400);
 
-      return c.json({ tags });
+      const tags = await db.prepare(
+        'SELECT * FROM tags WHERE project_id = ? AND user_id = ? ORDER BY lft ASC'
+      )
+      .bind(projectId, user_id)
+      .all<Tag>();
+
+      return c.json({ tags: tags.results });
     } catch (error) {
       console.error('Error fetching tags list:', error);
       return c.json({ error: 'Failed to fetch tags list' }, 500);
@@ -54,73 +63,101 @@ export function createTagRoutes() {
   // PUT /api/projects/:pid/tags - Update entire tag tree
   app.put('/:pid/tags', async c => {
     try {
-      const db = c.get('db');
-      const projectId = c.req.param('pid');
+      const db = c.env.DB;
+      const projectId = Number(c.req.param('pid'));
+      const user_id = getUserId(c);
       const body = await c.req.json<UpdateTagsRequest>();
 
-      // Parse new tag structure
-      const newTags = parseMarkdownToNestedSet(body.markdown);
+      if (isNaN(projectId)) return c.json({ error: 'Invalid project ID' }, 400);
 
-      // Get existing tags
-      const oldTags = await db.find<Tag>('tags', {
-        filter: { project_id: projectId },
-      });
+      // 1. Parse new tag structure
+      const newTagsData = parseMarkdownToNestedSet(body.markdown);
 
-      // Detect changes
-      const diff = diffTags(oldTags, newTags);
+      // 2. Get existing tags
+      const oldTagsResult = await db.prepare(
+        'SELECT * FROM tags WHERE project_id = ? AND user_id = ?'
+      )
+      .bind(projectId, user_id)
+      .all<Tag>();
+      const oldTags = oldTagsResult.results;
+
+      // 3. Get existing note associations (Note ID -> Tag Name) to preserve them
+      // We join note_tags with tags to get the tag name
+      const noteAssociationsResult = await db.prepare(`
+        SELECT nt.note_id, t.name as tag_name 
+        FROM note_tags nt
+        JOIN tags t ON nt.tag_id = t.id
+        WHERE t.project_id = ? AND t.user_id = ?
+      `)
+      .bind(projectId, user_id)
+      .all<{ note_id: number, tag_name: string }>();
+      
+      const noteAssociations = noteAssociationsResult.results;
+
+      // 4. Detect changes for warnings
+      const diff = diffTags(oldTags, newTagsData);
       const warnings: TagWarning[] = [];
 
-      // Handle deleted tags - remove them from notes
+      // Handle deleted tags - generate warnings
       if (diff.deleted.length > 0) {
-        const deletedTagIds = oldTags
-          .filter(t => diff.deleted.includes(t.name))
-          .map(t => t._id!);
-
-        // Count notes affected by each deleted tag
         for (const tagName of diff.deleted) {
-          const tagId = oldTags.find(t => t.name === tagName)?._id;
-          if (!tagId) continue;
+          // Count notes that had this tag
+          const affectedCount = noteAssociations.filter(a => a.tag_name === tagName).length;
 
-          const affectedNotes = await db.find<Note>('notes', {
-            filter: { project_id: projectId, tag_ids: tagId },
-          });
-
-          if (affectedNotes.length > 0) {
+          if (affectedCount > 0) {
             warnings.push({
               tag: tagName,
-              note_count: affectedNotes.length,
-              message: `该标签已删除，${affectedNotes.length}条笔记将变为未分类`,
+              note_count: affectedCount,
+              message: `该标签已删除，${affectedCount}条笔记将变为未分类`,
             });
-
-            // Remove tag_id from all affected notes
-            for (const note of affectedNotes) {
-              const newTagIds = note.tag_ids.filter(id => id !== tagId);
-              await db.updateOne('notes', {
-                filter: { _id: note._id },
-                update: { $set: { tag_ids: newTagIds, updated_at: getCurrentTimestamp() } },
-              });
-            }
           }
         }
       }
 
-      // Delete all old tags
-      await db.deleteMany('tags', { project_id: projectId });
+      // 5. Delete all old tags (cascades to note_tags)
+      await db.prepare('DELETE FROM tags WHERE project_id = ? AND user_id = ?')
+        .bind(projectId, user_id)
+        .run();
 
-      // Insert new tags
+      // 6. Insert new tags and track their new IDs
       const now = getCurrentTimestamp();
-      const tagsToInsert: Tag[] = newTags.map(tag => ({
-        _id: generateId(),
-        project_id: projectId,
-        name: tag.name,
-        lft: tag.lft,
-        rgt: tag.rgt,
-        depth: tag.depth,
-        created_at: now,
-      }));
+      const tagNameIdMap = new Map<string, number>();
 
-      if (tagsToInsert.length > 0) {
-        await db.insertMany('tags', tagsToInsert);
+      // Prepare insert statement
+      const insertStmt = db.prepare(`
+        INSERT INTO tags (user_id, project_id, name, lft, rgt, depth, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        RETURNING id
+      `);
+
+      // Execute inserts sequentially to get IDs reliably
+      for (const tag of newTagsData) {
+        const result = await insertStmt
+          .bind(user_id, projectId, tag.name, tag.lft, tag.rgt, tag.depth, now)
+          .first<{ id: number }>();
+        
+        if (result) {
+          tagNameIdMap.set(tag.name, result.id);
+        }
+      }
+
+      // 7. Reconnect notes to tags (for unchanged/kept tags)
+      const reconnectStmt = db.prepare(`
+        INSERT INTO note_tags (note_id, tag_id) VALUES (?, ?)
+      `);
+      
+      const batchedReconnects: Promise<any>[] = [];
+
+      for (const assoc of noteAssociations) {
+        const newTagId = tagNameIdMap.get(assoc.tag_name);
+        if (newTagId) {
+          // Tag still exists (or was re-added), reconnect it
+          batchedReconnects.push(reconnectStmt.bind(assoc.note_id, newTagId).run());
+        }
+      }
+
+      if (batchedReconnects.length > 0) {
+        await Promise.all(batchedReconnects);
       }
 
       const response: UpdateTagsResponse = {

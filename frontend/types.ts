@@ -9,7 +9,6 @@ export interface Note {
   tags: string[]; // Stores tag names for UI display
   articleId?: string;
   articleCitation?: string; // Cache for writing view
-  tag_ids?: string[]; // Backend tag IDs
 }
 
 export interface Article {
@@ -21,7 +20,6 @@ export interface Article {
   journal: string;
   notes: Note[];
   rawContent?: string; // The text content used in Edit Mode
-  _id?: string; // Backend MongoDB ID
 }
 
 export interface TagNode {
@@ -34,7 +32,6 @@ export interface Project {
   id: string;
   name: string;
   description: string;
-  _id?: string; // Backend MongoDB ID
   created_at?: string;
   updated_at?: string;
 }
@@ -42,7 +39,6 @@ export interface Project {
 export interface Writing {
   id: string;
   content: string;
-  _id?: string; // Backend MongoDB ID
   project_id?: string;
 }
 

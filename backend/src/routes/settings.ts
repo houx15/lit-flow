@@ -1,22 +1,32 @@
 // Settings Routes
 
 import { Hono } from 'hono';
-import { AppContext } from '../types';
-import { generateId } from '../db';
+import { AppHonoContext } from '../types';
 import { Settings, AIConfigRequest } from '../models/types';
+import { getUserId } from '../middleware/auth';
 
 export function createSettingsRoutes() {
-  const app = new Hono<AppContext>();
+  const app = new Hono<AppHonoContext>();
 
   // GET /api/settings - Get all settings
   app.get('/', async c => {
     try {
-      const db = c.get('db');
-      const settings = await db.find<Settings>('settings', {});
+      const db = c.env.DB;
+      const user_id = getUserId(c);
+      
+      const settingsResult = await db.prepare(
+        'SELECT * FROM settings WHERE user_id = ?'
+      )
+      .bind(user_id)
+      .all<any>();
 
       const settingsMap: Record<string, any> = {};
-      for (const setting of settings) {
-        settingsMap[setting.key] = setting.value;
+      for (const setting of settingsResult.results) {
+        try {
+          settingsMap[setting.key] = JSON.parse(setting.value);
+        } catch (e) {
+          settingsMap[setting.key] = setting.value;
+        }
       }
 
       return c.json({ settings: settingsMap });
@@ -29,7 +39,8 @@ export function createSettingsRoutes() {
   // PUT /api/settings/ai - Update AI configuration
   app.put('/ai', async c => {
     try {
-      const db = c.get('db');
+      const db = c.env.DB;
+      const user_id = getUserId(c);
       const body = await c.req.json<AIConfigRequest>();
 
       if (!body.base_url || !body.api_key || !body.model) {
@@ -41,36 +52,21 @@ export function createSettingsRoutes() {
         );
       }
 
-      const existing = await db.findOne<Settings>('settings', { key: 'ai_config' });
+      const value = JSON.stringify({
+        base_url: body.base_url,
+        api_key: body.api_key,
+        model: body.model,
+      });
 
-      if (existing) {
-        // Update existing
-        await db.updateOne('settings', {
-          filter: { key: 'ai_config' },
-          update: {
-            $set: {
-              value: {
-                base_url: body.base_url,
-                api_key: body.api_key,
-                model: body.model,
-              },
-            },
-          },
-        });
-      } else {
-        // Create new
-        const setting: Settings = {
-          _id: generateId(),
-          key: 'ai_config',
-          value: {
-            base_url: body.base_url,
-            api_key: body.api_key,
-            model: body.model,
-          },
-        };
-
-        await db.insertOne('settings', setting);
-      }
+      // UPSERT using ON CONFLICT
+      // Requires UNIQUE(user_id, key) constraint in schema
+      await db.prepare(`
+        INSERT INTO settings (user_id, key, value)
+        VALUES (?, 'ai_config', ?)
+        ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value
+      `)
+      .bind(user_id, value)
+      .run();
 
       return c.json({
         success: true,

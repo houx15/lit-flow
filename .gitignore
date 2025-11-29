@@ -354,6 +354,10 @@ worker-configuration.d.ts
 .env.production
 .env.test
 
+# Wrangler/Cloudflare Workers environment variables
+.dev.vars
+wrangler.toml.local
+
 # API Keys and Secrets
 secrets.json
 credentials.json

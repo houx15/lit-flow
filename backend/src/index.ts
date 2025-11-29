@@ -2,7 +2,6 @@
 
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { MongoDBClient } from './db';
 import { createProjectRoutes } from './routes/projects';
 import { createTagRoutes } from './routes/tags';
 import { createArticleRoutes } from './routes/articles';
@@ -10,21 +9,25 @@ import { createNoteRoutes } from './routes/notes';
 import { createWritingRoutes } from './routes/writing';
 import { createAIRoutes } from './routes/ai';
 import { createSettingsRoutes } from './routes/settings';
+import { createAuthRoutes } from './routes/auth';
+import { authMiddleware } from './middleware/auth';
+import { AppHonoContext } from './types';
 
 // Environment variables interface
 export interface Env {
-  MONGODB_DATA_API_URL: string;
-  MONGODB_API_KEY: string;
-  MONGODB_DATA_SOURCE: string;
-  MONGODB_DATABASE: string;
+  DB: D1Database;
   // AI Configuration
   OPENAI_BASE_URL?: string;
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   AI_ACCESS_PASSWORD: string;
+  // Authentication
+  JWT_SECRET: string;
+  AUTH_PASSWORD_HASH: string;
+  AUTH_USER_ID: string;
 }
 
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<AppHonoContext>();
 
 // CORS middleware
 app.use(
@@ -45,20 +48,13 @@ app.get('/', c => {
   });
 });
 
-// Middleware to attach DB client to context
-app.use('*', async (c, next) => {
-  const db = new MongoDBClient({
-    apiUrl: c.env.MONGODB_DATA_API_URL,
-    apiKey: c.env.MONGODB_API_KEY,
-    dataSource: c.env.MONGODB_DATA_SOURCE,
-    database: c.env.MONGODB_DATABASE,
-  });
+// Initialize auth routes (public, no authentication required)
+app.route('/api/auth', createAuthRoutes());
 
-  c.set('db', db);
-  await next();
-});
+// Apply authentication middleware to all other API routes
+app.use('/api/*', authMiddleware);
 
-// Initialize routes
+// Initialize protected routes
 app.route('/api/projects', createProjectRoutes());
 app.route('/api/projects', createTagRoutes());
 app.route('/api/projects', createArticleRoutes());

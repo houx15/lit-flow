@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Settings, BookOpen, PenTool, Plus, Search, Layers, X, ChevronDown, FolderPlus, Check, AlertCircle, CheckSquare, Save } from 'lucide-react';
+import { Settings, BookOpen, PenTool, Plus, Search, Layers, X, ChevronDown, FolderPlus, Check, AlertCircle, CheckSquare, Save, LogOut } from 'lucide-react';
 import { DATA_STORE, PROJECTS_LIST, INITIAL_PROJECT_ID } from './constants';
 import { Article, AppMode, Project } from './types';
 import { parseTagTree, articleToRaw } from './utils/parsers';
@@ -7,13 +7,47 @@ import TagTreeEditor from './components/TagTreeEditor';
 import ArticleBlock from './components/ArticleBlock';
 import WritingPane from './components/WritingPane';
 import SettingsModal from './components/SettingsModal';
+import LoginPage from './components/LoginPage';
 import { useProject } from './hooks/useProject';
 import { PromptDialog, AlertDialog, ConfirmDialog } from './components/Modal';
+import { isAuthenticated, logout } from './utils/auth';
 
 // Toggle between mock data and real API
 const USE_MOCK_DATA = import.meta.env.VITE_USE_MOCK_DATA === 'true';
 
 const App: React.FC = () => {
+  // Authentication state
+  const [authenticated, setAuthenticated] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  // Check authentication on mount
+  useEffect(() => {
+    setAuthenticated(isAuthenticated());
+    setAuthLoading(false);
+  }, []);
+
+  // Show loading screen while checking auth
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <p className="text-slate-600">Loading...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Show login page if not authenticated
+  if (!authenticated) {
+    return <LoginPage onLoginSuccess={() => setAuthenticated(true)} />;
+  }
+
+  // Authenticated - render main app
+  return <AuthenticatedApp setAuthenticated={setAuthenticated} />;
+};
+
+const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }> = ({ setAuthenticated }) => {
   // API Hook for real backend integration
   const {
     project: apiProject,
@@ -334,6 +368,19 @@ const App: React.FC = () => {
     cancelText: string = 'Cancel'
   ) => {
     setConfirmModal({ isOpen: true, title, message, onConfirm, type, confirmText, cancelText });
+  };
+
+  // Handle logout
+  const handleLogout = () => {
+    showConfirm(
+      'Logout',
+      'Are you sure you want to logout?',
+      () => {
+        logout();
+        setAuthenticated(false);
+      },
+      'warning'
+    );
   };
 
   // Create project handler
@@ -763,12 +810,22 @@ const App: React.FC = () => {
           </button>
         </div>
 
-        <button 
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 text-slate-400 hover:bg-slate-100 rounded-full transition-colors"
-        >
-          <Settings className="w-5 h-5" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+              onClick={handleLogout}
+              className="p-2 text-slate-400 hover:bg-slate-100 rounded-full transition-colors"
+              title="Logout"
+          >
+            <LogOut className="w-5 h-5" />
+          </button>
+          <button
+              onClick={() => setSettingsOpen(true)}
+              className="p-2 text-slate-400 hover:bg-slate-100 rounded-full transition-colors"
+              title="Settings"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+        </div>
       </header>
 
       {/* --- Main Content Area --- */}

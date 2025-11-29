@@ -4,7 +4,7 @@ import { Article, Note, Project, Writing } from '../types';
 
 // Backend types (matching backend API responses)
 interface BackendProject {
-  _id: string;
+  id: number;
   name: string;
   description: string;
   created_at: string;
@@ -12,8 +12,8 @@ interface BackendProject {
 }
 
 interface BackendArticle {
-  _id: string;
-  project_id: string;
+  id: number;
+  project_id: number;
   url: string;
   title: string;
   authors: string[];
@@ -23,20 +23,25 @@ interface BackendArticle {
   updated_at: string;
 }
 
+interface BackendTag {
+  id: number;
+  name: string;
+}
+
 interface BackendNote {
-  _id: string;
-  project_id: string;
-  article_id: string;
+  id: number;
+  project_id: number;
+  article_id: number;
   content: string;
-  tag_ids: string[];
+  tags?: BackendTag[];
   order: number;
   created_at: string;
   updated_at: string;
 }
 
 interface BackendWriting {
-  _id: string;
-  project_id: string;
+  id: number;
+  project_id: number;
   content: string;
   created_at: string;
   updated_at: string;
@@ -50,10 +55,9 @@ interface TagMap {
 // Convert Backend Project to Frontend Project
 export function convertProject(backendProject: BackendProject): Project {
   return {
-    id: backendProject._id,
+    id: backendProject.id.toString(),
     name: backendProject.name,
     description: backendProject.description,
-    _id: backendProject._id,
     created_at: backendProject.created_at,
     updated_at: backendProject.updated_at,
   };
@@ -62,15 +66,19 @@ export function convertProject(backendProject: BackendProject): Project {
 // Convert Backend Note to Frontend Note
 export function convertNote(
   backendNote: BackendNote,
-  tagMap: TagMap,
+  tagMap: TagMap, // Kept for compatibility but might be less used if tags are populated
   articleId?: string
 ): Note {
+  // Use populated tags if available, otherwise fallback (though tags should be populated)
+  const tags = backendNote.tags 
+    ? backendNote.tags.map(t => t.name) 
+    : [];
+
   return {
-    id: backendNote._id,
+    id: backendNote.id.toString(),
     content: backendNote.content,
-    tags: backendNote.tag_ids.map(id => tagMap[id] || 'Unknown Tag'),
-    tag_ids: backendNote.tag_ids,
-    articleId: articleId || backendNote.article_id,
+    tags: tags,
+    articleId: articleId || backendNote.article_id.toString(),
   };
 }
 
@@ -82,11 +90,10 @@ export function convertArticle(
 ): Article {
   const notes = backendNotes
     .sort((a, b) => a.order - b.order)
-    .map(note => convertNote(note, tagMap, backendArticle._id));
+    .map(note => convertNote(note, tagMap, backendArticle.id.toString()));
 
   return {
-    id: backendArticle._id,
-    _id: backendArticle._id,
+    id: backendArticle.id.toString(),
     title: backendArticle.title,
     url: backendArticle.url,
     authors: backendArticle.authors,
@@ -107,18 +114,17 @@ export function convertWriting(backendWriting: BackendWriting | null): Writing {
   }
 
   return {
-    id: backendWriting._id,
-    _id: backendWriting._id,
+    id: backendWriting.id.toString(),
     content: backendWriting.content,
-    project_id: backendWriting.project_id,
+    project_id: backendWriting.project_id.toString(),
   };
 }
 
 // Build tag map from tag tree markdown and backend tags
-export function buildTagMap(backendTags: Array<{ _id: string; name: string }>): TagMap {
+export function buildTagMap(backendTags: Array<{ id: number; name: string }>): TagMap {
   const map: TagMap = {};
   backendTags.forEach(tag => {
-    map[tag._id] = tag.name;
+    map[tag.id.toString()] = tag.name;
   });
   return map;
 }

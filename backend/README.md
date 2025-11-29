@@ -1,13 +1,14 @@
 # LitFlow Backend
 
-Backend API for LitFlow literature review system, built with Cloudflare Workers and Hono framework.
+Backend API for LitFlow literature review system, built with **Cloudflare Workers** and **Hono**.
 
 ## Architecture
 
 - **Framework**: Hono (lightweight web framework for Cloudflare Workers)
-- **Database**: MongoDB Atlas (accessed via MongoDB Data API)
+- **Database**: **Cloudflare D1** (SQLite-based SQL database)
 - **Deployment**: Cloudflare Workers
 - **Language**: TypeScript
+- **Authentication**: Multi-user (PBKDF2 password hashing + JWT)
 
 ## Project Structure
 
@@ -15,29 +16,50 @@ Backend API for LitFlow literature review system, built with Cloudflare Workers 
 backend/
 ├── src/
 │   ├── index.ts              # Main entry point
-│   ├── db.ts                 # MongoDB Data API client
 │   ├── types.ts              # Hono context types
+│   ├── middleware/
+│   │   └── auth.ts           # JWT Authentication middleware
 │   ├── models/
-│   │   └── types.ts          # Data models and interfaces
+│   │   └── types.ts          # TypeScript Interfaces
 │   ├── routes/               # API route handlers
-│   │   ├── projects.ts
-│   │   ├── tags.ts
-│   │   ├── articles.ts
-│   │   ├── notes.ts
-│   │   ├── writing.ts
-│   │   ├── ai.ts
-│   │   └── settings.ts
-│   └── services/             # Business logic
-│       ├── tagParser.ts      # Tag tree & Nested Set parser
-│       ├── noteParser.ts     # Note text parser
-│       ├── metadataFetcher.ts # Article metadata fetcher
-│       └── aiService.ts      # OpenAI API integration
-├── package.json
-├── tsconfig.json
-└── wrangler.toml             # Cloudflare configuration
+│   │   ├── auth.ts           # Login/Register
+│   │   ├── projects.ts       # Project management
+│   │   ├── tags.ts           # Tag tree management
+│   │   ├── articles.ts       # Article & Note creation
+│   │   ├── notes.ts          # Note querying & organization
+│   │   ├── writing.ts        # Writing editor storage
+│   │   ├── ai.ts             # AI services (Polish/Compose)
+│   │   └── settings.ts       # User settings
+│   ├── services/             # Business logic
+│   │   ├── tagParser.ts      # Markdown <-> Tree parser (Nested Set)
+│   │   ├── noteParser.ts     # Note text parser
+│   │   ├── metadataFetcher.ts # Academic metadata fetcher
+│   │   └── aiService.ts      # OpenAI/Gemini integration
+│   └── utils/
+│       ├── jwt.ts            # JWT generation/verification
+│       ├── passwords.ts      # PBKDF2 password hashing
+│       └── aiAuth.ts         # AI Access Token logic
+├── schema.sql                # D1 Database Schema
+├── wrangler.toml             # Cloudflare configuration
+└── package.json
 ```
 
-## Setup
+## Database Schema (D1)
+
+The system uses a relational schema with the following key tables:
+
+- **users**: Stores email and password hashes.
+- **projects**: Root container for all data.
+- **tags**: Hierarchical tags using the **Nested Set Model** (`lft`, `rgt`, `depth`).
+- **articles**: Literature sources (PDFs, URLs).
+- **notes**: Individual insights extracted from articles.
+- **note_tags**: Many-to-many join table between notes and tags.
+- **writings**: The draft document content.
+- **settings**: User preferences (e.g., AI API keys).
+
+All tables (except `users`) have a `user_id` foreign key and use `ON DELETE CASCADE` for strict data isolation.
+
+## Setup & Development
 
 ### 1. Install Dependencies
 
@@ -45,176 +67,68 @@ backend/
 npm install
 ```
 
-### 2. Configure MongoDB Atlas
+### 2. Setup Cloudflare D1 (Local)
 
-1. Create a MongoDB Atlas account and cluster
-2. Enable the MongoDB Data API:
-   - Go to Data API in Atlas dashboard
-   - Create an API key
-   - Note the Data API URL
-
-### 3. Set Environment Variables
-
-Create a `.dev.vars` file in the backend directory:
-
-```env
-MONGODB_DATA_API_URL=https://data.mongodb-api.com/app/YOUR-APP-ID/endpoint/data/v1
-MONGODB_API_KEY=your-api-key-here
-MONGODB_DATA_SOURCE=Cluster0
-MONGODB_DATABASE=litflow
-```
-
-For production, use Cloudflare Workers secrets:
+Initialize the local database with the schema:
 
 ```bash
-wrangler secret put MONGODB_DATA_API_URL
-wrangler secret put MONGODB_API_KEY
-wrangler secret put MONGODB_DATA_SOURCE
-wrangler secret put MONGODB_DATABASE
+npx wrangler d1 execute litflow-db --local --file=schema.sql
 ```
 
-### 4. Database Indexes
-
-Create the following indexes in MongoDB Atlas for optimal performance:
-
-**tags collection:**
-```javascript
-{ project_id: 1, lft: 1 }
-{ project_id: 1, name: 1 }
-```
-
-**articles collection:**
-```javascript
-{ project_id: 1, created_at: -1 }
-```
-
-**notes collection:**
-```javascript
-{ article_id: 1, order: 1 }
-{ tag_ids: 1 }
-{ project_id: 1, tag_ids: 1 }
-```
-
-**writings collection:**
-```javascript
-{ project_id: 1 }
-```
-
-**settings collection:**
-```javascript
-{ key: 1 }
-```
-
-## Development
-
-Start the development server:
+### 3. Run Development Server
 
 ```bash
 npm run dev
 ```
 
-The API will be available at `http://localhost:8787`
+The API will be available at `http://localhost:8787`.
 
-## Testing
+### 4. Authentication
 
-Run tests:
+The system supports multi-user registration.
+- **Register**: `POST /api/auth/register` `{ email, password }`
+- **Login**: `POST /api/auth/login` `{ email, password }`
 
-```bash
-npm test
-```
+## API Endpoints Summary
 
-Run tests in watch mode:
+| Resource | Method | Endpoint | Description |
+|----------|--------|----------|-------------|
+| **Auth** | POST | `/api/auth/register` | Create account |
+| | POST | `/api/auth/login` | Get JWT token |
+| **Projects** | GET | `/api/projects` | List projects |
+| | POST | `/api/projects` | Create project |
+| **Tags** | GET | `/api/projects/:pid/tags` | Get tag tree (Markdown) |
+| | PUT | `/api/projects/:pid/tags` | Update tree (Wipe & Reconnect) |
+| **Articles** | GET | `/api/projects/:pid/articles` | List articles & notes |
+| | POST | `/api/projects/:pid/articles` | Add article & parse notes |
+| **Notes** | GET | `/api/projects/:pid/notes/by-tags` | Get notes organized by tree |
+| **AI** | POST | `/api/ai/polish` | Polish text |
+| | POST | `/api/ai/compose` | Compose from tags |
+| **Settings** | PUT | `/api/settings/ai` | Configure AI provider |
 
-```bash
-npm run test:watch
-```
+## Key Features Implementation
 
-## Deployment
-
-### Deploy to Cloudflare Workers
-
-```bash
-npm run deploy
-```
-
-### Environment Setup
-
-Before deploying, ensure all secrets are set:
-
-```bash
-wrangler secret put MONGODB_DATA_API_URL
-wrangler secret put MONGODB_API_KEY
-wrangler secret put MONGODB_DATA_SOURCE
-wrangler secret put MONGODB_DATABASE
-```
-
-## API Endpoints
-
-### Projects
-- `GET /api/projects` - List projects
-- `POST /api/projects` - Create project
-- `GET /api/projects/:id` - Get project
-- `PUT /api/projects/:id` - Update project
-- `DELETE /api/projects/:id` - Delete project
-
-### Tags
-- `GET /api/projects/:pid/tags` - Get tag tree (markdown)
-- `PUT /api/projects/:pid/tags` - Update tag tree
-
-### Articles
-- `GET /api/projects/:pid/articles` - List articles
-- `POST /api/projects/:pid/articles` - Create article
-- `GET /api/articles/:id` - Get article
-- `PUT /api/articles/:id` - Update article
-- `DELETE /api/articles/:id` - Delete article
-- `POST /api/metadata/fetch` - Fetch metadata from URL
-
-### Notes
-- `GET /api/projects/:pid/notes` - Get notes
-- `GET /api/projects/:pid/notes?tag_id=xxx` - Filter by tag
-- `GET /api/projects/:pid/notes/by-tags` - Get notes organized by tags
-- `PUT /api/notes/:id/tags` - Update note tags
-
-### Writing
-- `GET /api/projects/:pid/writing` - Get writing
-- `PUT /api/projects/:pid/writing` - Save writing
-
-### AI
-- `POST /api/ai/polish` - Polish text with AI
-
-### Settings
-- `GET /api/settings` - Get settings
-- `PUT /api/settings/ai` - Update AI config
-
-## Key Features
-
-### Nested Set Model for Tags
-Tags are stored using the Nested Set model for efficient hierarchical queries. This allows:
-- Fast retrieval of entire subtrees
-- Easy ancestor/descendant queries
-- Efficient tree restructuring
+### Tag Management (Wipe & Reconnect)
+The tag system uses a "Wipe and Reconnect" strategy to handle the text-based tree editor.
+1. When the user saves the tag tree (Markdown), the backend parses the new hierarchy.
+2. It detects deleted tags to warn the user.
+3. It deletes **all** tags for the project.
+4. It inserts the new tag structure.
+5. It **reconnects** existing notes to the new tags based on tag names (preserving relationships).
 
 ### Note Parsing
-Notes are parsed from a simple markdown-like format:
+Notes are parsed from raw text blocks:
 ```
-Note content here...
+This is a note content.
 > Tag1, Tag2
 ---
-Another note
+Next note content.
 > Tag3
 ```
+The backend automatically creates new tags if they don't exist.
 
-### Metadata Fetching
-Automatically fetches article metadata from:
-- DOI/Crossref
-- arXiv
-- Other academic sources
-
-### AI Integration
-Supports OpenAI-compatible APIs for text polishing with configurable:
-- Base URL
-- API key
-- Model selection
+### AI Security
+AI features can be password-protected. The API supports an `X-AI-Token` header validated against a daily rotating hash of the admin password.
 
 ## License
 

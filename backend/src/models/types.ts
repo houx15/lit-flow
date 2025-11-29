@@ -1,7 +1,8 @@
 // Database Models & TypeScript Interfaces
 
 export interface Project {
-  _id?: string;
+  id?: number;
+  user_id: string;
   name: string;
   description: string;
   created_at: string;
@@ -9,8 +10,9 @@ export interface Project {
 }
 
 export interface Tag {
-  _id?: string;
-  project_id: string;
+  id?: number;
+  user_id: string;
+  project_id: number;
   name: string;
   lft: number;
   rgt: number;
@@ -19,11 +21,12 @@ export interface Tag {
 }
 
 export interface Article {
-  _id?: string;
-  project_id: string;
+  id?: number;
+  user_id: string;
+  project_id: number;
   url: string;
   title: string;
-  authors: string[];
+  authors: string[]; // Stored as JSON string in DB
   year?: number;
   journal?: string;
   doi?: string;
@@ -32,28 +35,36 @@ export interface Article {
 }
 
 export interface Note {
-  _id?: string;
-  project_id: string;
-  article_id: string;
+  id?: number;
+  user_id: string;
+  project_id: number;
+  article_id: number;
   content: string;
-  tag_ids: string[];
   order: number;
   created_at: string;
   updated_at: string;
+  tags?: Tag[]; // Populated for API responses
+}
+
+export interface NoteTag {
+  note_id: number;
+  tag_id: number;
 }
 
 export interface Writing {
-  _id?: string;
-  project_id: string;
+  id?: number;
+  user_id: string;
+  project_id: number;
   content: string;
   created_at: string;
   updated_at: string;
 }
 
 export interface Settings {
-  _id?: string;
+  id?: number;
+  user_id: string;
   key: string;
-  value: any;
+  value: any; // Stored as JSON string in DB
 }
 
 // API Request/Response Types
@@ -116,16 +127,17 @@ export interface NoteWarning {
 
 export interface NoteWithArticle extends Note {
   article: {
-    _id: string;
+    id: number;
     title: string;
     authors: string[];
     year?: number;
   };
+  tags?: Tag[]; // Populated for frontend
 }
 
 export interface TagTreeNode {
   tag: {
-    _id: string;
+    id: number;
     name: string;
     depth: number;
   };
@@ -140,6 +152,7 @@ export interface NotesByTagsResponse {
 
 export interface UpdateWritingRequest {
   content: string;
+  project_id: number; // Added project_id
 }
 
 export interface AIPolishRequest {
@@ -152,8 +165,8 @@ export interface AIPolishResponse {
 }
 
 export interface AIComposeRequest {
-  tag_id: string;
-  project_id: string;
+  tag_id: number;
+  project_id: number;
 }
 
 export interface AIComposeResponse {

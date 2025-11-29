@@ -87,11 +87,11 @@ export function notesToRaw(notes: Array<{ content: string; tag_names: string[] }
  * Resolves tag names to tag IDs using a tag map
  * Returns resolved IDs and warnings for unknown tags
  */
-export function resolveTagIds(
+export function resolveTagIds<IDType>(
   tag_names: string[],
-  tagMap: Map<string, string>
-): { tag_ids: string[]; unknown_tags: string[] } {
-  const tag_ids: string[] = [];
+  tagMap: Map<string, IDType>
+): { tag_ids: IDType[]; unknown_tags: string[] } {
+  const tag_ids: IDType[] = [];
   const unknown_tags: string[] = [];
 
   for (const name of tag_names) {
@@ -109,12 +109,12 @@ export function resolveTagIds(
 /**
  * Batch resolve tag names for multiple notes
  */
-export function resolveNoteTags(
+export function resolveNoteTags<IDType>(
   notes: ParsedNote[],
-  tagMap: Map<string, string>
+  tagMap: Map<string, IDType>
 ): Array<{
   content: string;
-  tag_ids: string[];
+  tag_ids: IDType[];
   unknown_tags: string[];
 }> {
   return notes.map(note => {
