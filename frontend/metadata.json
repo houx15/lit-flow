@@ -1,0 +1,5 @@
+{
+  "name": "LitFlow",
+  "description": "A minimal, text-centric literature review workflow system for researchers. Features markdown-based structure management, block-based reading, and split-screen writing.",
+  "requestFramePermissions": []
+}

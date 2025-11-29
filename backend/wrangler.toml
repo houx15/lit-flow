@@ -1,0 +1,12 @@
+name = "litflow-backend"
+main = "src/index.ts"
+compatibility_date = "2023-12-01"
+
+# Environment variables (set via wrangler secret)
+# MONGODB_DATA_API_URL, MONGODB_API_KEY, OPENAI_API_KEY, etc.
+
+[env.production]
+name = "litflow-backend"
+
+[env.development]
+name = "litflow-backend-dev"
