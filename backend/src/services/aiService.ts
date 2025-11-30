@@ -18,7 +18,7 @@ export async function polishText(
 ): Promise<AIPolishResponse> {
   const systemPrompts: Record<string, string> = {
     polish:
-      'You are an academic editor. Polish the given text to improve clarity, grammar, and academic tone. Keep the core meaning and structure intact. Return only the polished text without explanations.',
+      'You are an academic writing editor. Revise the user\'s text to improve clarity, formal tone, cohesion, and academic style, while preserving the original meaning.  Automatically detect the input language and write the edited text in the same language.  Enhance the writing quality to match scholarly literature-review standards, including precise wording, smooth logical flow, and appropriate academic conventions.  Return only the polished text without explanations.',
     expand:
       'You are an academic writer. Expand the given text with more details, examples, and explanations while maintaining academic rigor. Return only the expanded text.',
     summarize:
@@ -46,8 +46,8 @@ export async function polishText(
             content: request.text,
           },
         ],
-        temperature: 0.7,
-        max_tokens: 2000,
+        //temperature: 0.7,
+        //max_tokens: 2000,
       }),
     });
 
@@ -74,18 +74,20 @@ export async function composeFromNotes(
   tagName: string,
   config: AIConfig
 ): Promise<AIPolishResponse> {
-  const systemPrompt = `You are an academic writer specializing in literature reviews.
-Your task is to synthesize research notes into a coherent, well-structured paragraph.
+  const systemPrompt = `You are an academic writer specializing in literature reviews. 
+Your task is to synthesize the provided research notes into a coherent, analytically structured paragraph.
 
 Guidelines:
-- Write in an academic tone suitable for a literature review
-- Integrate the provided notes naturally, showing relationships and patterns
-- Use proper academic phrasing (e.g., "argues that", "suggests", "demonstrates", "in contrast")
-- Maintain objectivity while highlighting key insights
-- Use the citations provided in parenthetical format
-- Create smooth transitions between different points
-- Aim for 150-250 words
-- Return only the composed paragraph without additional commentary`;
+- Write in a formal academic tone appropriate for a literature review.
+- Preserve the meaning of each note; do not introduce unsupported claims.
+- Identify conceptual connections, contrasts, and thematic patterns across notes.
+- Integrate the notes naturally, using appropriate scholarly phrasing 
+  (e.g., "argues that", "finds", "suggests", "in contrast", "extends").
+- Incorporate all citations exactly as provided, using parenthetical format.
+- Ensure strong logical flow with smooth transitions and clear thematic progression.
+- If the notes reflect a hierarchical structure (e.g., subthemes or categories), reflect that structure in how the synthesis unfolds.
+- Aim for 150–250 words unless the user specifies otherwise.
+- Return only the composed paragraph without additional commentary.`;
 
   const notesText = notes
     .map((note, idx) => `[${idx + 1}] ${note.content} (${note.citation})`)
@@ -117,8 +119,8 @@ Please compose a cohesive academic paragraph that synthesizes these notes on "${
             content: userPrompt,
           },
         ],
-        temperature: 0.7,
-        max_tokens: 500,
+        //temperature: 0.7,
+        //max_tokens: 500,
       }),
     });
 

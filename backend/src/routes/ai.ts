@@ -16,7 +16,7 @@ export function createAIRoutes() {
     let config: AIConfig = {
       base_url: c.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
       api_key: c.env.OPENAI_API_KEY,
-      model: c.env.OPENAI_MODEL || 'gpt-4',
+      model: c.env.OPENAI_MODEL || 'gpt-5',
     };
 
     // Try to get from DB
@@ -163,14 +163,18 @@ export function createAIRoutes() {
         return c.json({ error: 'Tag not found' }, 404);
       }
 
-      // Get all notes with this tag
+      // Get all notes with this tag OR its descendants (subtree)
       const notesResult = await db.prepare(`
-        SELECT n.* FROM notes n
+        SELECT DISTINCT n.* FROM notes n
         JOIN note_tags nt ON n.id = nt.note_id
-        WHERE n.project_id = ? AND nt.tag_id = ? AND n.user_id = ?
+        JOIN tags t ON nt.tag_id = t.id
+        WHERE n.project_id = ? 
+          AND t.project_id = ?
+          AND t.lft >= ? AND t.rgt <= ?
+          AND n.user_id = ?
         ORDER BY n.created_at ASC
       `)
-      .bind(project_id, tag_id, user_id)
+      .bind(project_id, project_id, tag.lft, tag.rgt, user_id)
       .all<Note>();
       
       const notes = notesResult.results;

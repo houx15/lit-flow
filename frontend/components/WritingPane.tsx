@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronRight, ChevronDown, Sparkles, Save, FileText, Bot, Loader2, Lock, CheckCircle, XCircle } from 'lucide-react';
+import { ChevronRight, ChevronDown, Sparkles, Save, FileText, Bot, Loader2, Lock, CheckCircle, XCircle, HelpCircle } from 'lucide-react';
 import { TagNode, Note, Writing, Article } from '../types';
 import NoteCard from './NoteCard';
 import { aiApi } from '../utils/api';
 import { isAIUnlocked } from '../utils/aiAuth';
+import { Modal } from './Modal';
 
 interface WritingPaneProps {
   tagsTree: TagNode[];
@@ -33,6 +34,7 @@ const WritingPane: React.FC<WritingPaneProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const [aiLoading, setAiLoading] = useState<string | null>(null); // 'polish' or 'compose-tagname'
   const [selectedText, setSelectedText] = useState('');
+  const [showHelp, setShowHelp] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -270,8 +272,16 @@ const WritingPane: React.FC<WritingPaneProps> = ({
     <div ref={containerRef} className="flex h-full overflow-hidden select-none">
       {/* Left: Notes Navigator */}
       <div style={{ width: `${sidebarWidth}%` }} className="bg-slate-50 border-r border-slate-200 flex flex-col h-full overflow-hidden">
-        <div className="p-4 border-b border-slate-200 bg-white shrink-0">
+        <div className="p-4 border-b border-slate-200 bg-white shrink-0 flex justify-between items-center">
           <h3 className="font-semibold text-slate-700 text-sm uppercase tracking-wide">References</h3>
+          <button 
+            onClick={() => setShowHelp(true)}
+            className="text-sm font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-50 px-2 py-1 rounded-md transition-colors flex items-center gap-1"
+            title="Learn about AI features"
+          >
+            <HelpCircle className="w-4 h-4" />
+            Know about AI features
+          </button>
         </div>
         <div className="flex-1 overflow-y-auto p-2">
           {tagsTree.map((node, idx) => (
@@ -363,6 +373,47 @@ const WritingPane: React.FC<WritingPaneProps> = ({
           placeholder="# Introduction..."
         />
       </div>
+
+      {/* AI Help Modal */}
+      <Modal isOpen={showHelp} onClose={() => setShowHelp(false)} title="AI Writing Features">
+        <div className="space-y-6">
+          <div className="flex items-start gap-4">
+            <div className="p-2 bg-purple-100 rounded-lg text-purple-600 mt-1">
+              <Bot className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-slate-800 mb-1">AI Draft (Compose)</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Automatically synthesizes a draft paragraph based on all notes collected under a specific tag <strong>(including all its sub-tags)</strong>. 
+                It cites the sources and attempts to weave the notes into a coherent narrative.
+              </p>
+              <p className="text-xs text-slate-500 mt-2 italic">
+                Click the AI icon next to any tag in the References tree to generate a draft for that section.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-4">
+            <div className="p-2 bg-blue-100 rounded-lg text-blue-600 mt-1">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-slate-800 mb-1">AI Polish</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                Refines your writing to improve clarity, grammar, and academic tone. 
+                Select a specific portion of text to polish just that section, or click with no selection to polish the entire document.
+              </p>
+            </div>
+          </div>
+          
+          <div className="bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs text-slate-500">
+            <p>
+              <strong>Note:</strong> AI features require an unlock password configured in Settings. 
+              Results are generated using an external LLM provider (e.g., OpenAI) and should be reviewed for accuracy.
+            </p>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

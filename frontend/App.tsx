@@ -9,7 +9,7 @@ import WritingPane from './components/WritingPane';
 import SettingsModal from './components/SettingsModal';
 import LoginPage from './components/LoginPage';
 import { useProject } from './hooks/useProject';
-import { PromptDialog, AlertDialog, ConfirmDialog } from './components/Modal';
+import { PromptDialog, AlertDialog, ConfirmDialog, Modal } from './components/Modal';
 import { isAuthenticated, logout } from './utils/auth';
 
 // Toggle between mock data and real API
@@ -130,6 +130,8 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
     confirmText: 'Confirm',
     cancelText: 'Cancel',
   });
+
+  const [showUpcomingFeaturesModal, setShowUpcomingFeaturesModal] = useState(false);
 
   // Tag editor state
   const [tagEditorDraft, setTagEditorDraft] = useState<string>(tagMarkdown);
@@ -856,6 +858,13 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
 
         <div className="flex items-center gap-1">
           <button
+              onClick={() => setShowUpcomingFeaturesModal(true)}
+              className="px-3 py-1 text-xs font-medium text-purple-600 bg-purple-50 rounded-full hover:bg-purple-100 transition-colors"
+              title="View Upcoming Features"
+          >
+            Upcoming Features
+          </button>
+          <button
               onClick={handleLogout}
               className="p-2 text-slate-400 hover:bg-slate-100 rounded-full transition-colors"
               title="Logout"
@@ -1114,6 +1123,54 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
         confirmText={confirmModal.confirmText}
         cancelText={confirmModal.cancelText}
       />
+
+      {/* Upcoming Features Modal */}
+      <Modal isOpen={showUpcomingFeaturesModal} onClose={() => setShowUpcomingFeaturesModal(false)} title="Upcoming Features Roadmap" size="lg">
+        <div className="space-y-6 text-slate-700">
+          <p className="text-sm italic text-slate-500">Last Updated: 2025-11-30</p>
+
+          <section>
+            <h3 className="text-lg font-semibold mb-2">1. Frontend AI Services</h3>
+            <p className="text-sm mb-1">Goal: Reduce deployment complexity and cost by leveraging client-side compute.</p>
+            <p className="text-xs text-slate-600">Implementation: Integrate WebLLM or similar libraries to run lightweight AI models (e.g., Llama 3 8B, Phi-3) directly in the browser. Use Case: Simple text polishing, keyword extraction, and other tasks that don't require sending data to a backend.</p>
+          </section>
+
+          <section>
+            <h3 className="text-lg font-semibold mb-2">2. Multilingual Project Support & AI Prompt Localization</h3>
+            <p className="text-sm mb-1">Goal: Allow users to switch between Chinese/English project languages.</p>
+            <p className="text-xs text-slate-600">Implementation: Add a "Language" option (English / Chinese) in Project Settings. Backend/frontend AI prompts will dynamically adjust based on this setting. For example, in Chinese mode, the AI Draft prompt would explicitly request "Use Chinese language for the output."</p>
+          </section>
+
+          <section>
+            <h3 className="text-lg font-semibold mb-2">3. Frontend Customizable AI Prompts</h3>
+            <p className="text-sm mb-1">Goal: Provide users with greater flexibility to tailor the AI's style and output.</p>
+            <p className="text-xs text-slate-600">Implementation: Add a "Custom Prompts" section in "Settings". Allow users to modify the system prompt templates for features like "Polish", "Expand", "Summarize", and "Compose".</p>
+          </section>
+
+          <section>
+            <h3 className="text-lg font-semibold mb-2">4. Structured AI Draft (Tree-structured Context)</h3>
+            <p className="text-sm mb-1">Goal: Enable the AI to understand the hierarchical relationship between notes when generating drafts.</p>
+            <p className="text-xs text-slate-600">Current Status: Notes are currently flattened from the selected tag and all its sub-tags before being sent to the AI. Improvement: Preserve the hierarchical structure of tags in the prompt sent to the AI. For example: `- Method - Note 1... - Note 2... - Results - Note 3...` This will help the AI to better organize the logical flow of the generated paragraph.</p>
+          </section>
+
+          <section>
+            <h3 className="text-lg font-semibold mb-2">5. Writing Preview (Markdown Preview)</h3>
+            <p className="text-sm mb-1">Goal: Provide a "What You See Is What You Get" (WYSIWYG) experience for writing.</p>
+            <p className="text-xs text-slate-600">Implementation: Add a "Preview" toggle button or a split-pane view. Render Markdown content as HTML, with support for mathematical formulas (KaTeX) and formatted citations.</p>
+          </section>
+
+          <section>
+            <h3 className="text-lg font-semibold mb-2">6. Auto-save Mechanism</h3>
+            <p className="text-sm mb-1">Goal: Prevent data loss during writing.</p>
+                          <p className="text-xs text-slate-600">{'Implementation: Timed Save: Automatically call the save API every 30 seconds after detecting content changes. On Leave Save: Trigger a save when the component unmounts (`useEffect` cleanup) or the page is closed (`beforeunload` event). Display "Saving..." -> "Saved" status in the UI.'}</p>          </section>
+
+          <section>
+            <h3 className="text-lg font-semibold mb-2">7. LaTeX Export with Overleaf Integration</h3>
+            <p className="text-sm mb-1">Goal: Facilitate academic paper publishing.</p>
+            <p className="text-xs text-slate-600">Implementation: Add an "Export" button. AI Conversion: Utilize AI to convert Markdown content (including citations) into standard LaTeX format. One-click Copy: Provide a "Copy to Clipboard" feature for easy pasting into Overleaf.</p>
+          </section>
+        </div>
+      </Modal>
     </div>
   );
 };
