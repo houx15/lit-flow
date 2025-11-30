@@ -101,7 +101,10 @@ const WritingPane: React.FC<WritingPaneProps> = ({
     insertText(text);
   };
 
-  const handleAIDraft = async (tagName: string, notes: EnrichedNote[]) => {
+  const handleAIDraft = async (tagName: string, notes: EnrichedNote[], tagIdFromNode?: string) => {
+      console.log('handleAIDraft called for:', tagName, 'Notes:', notes.length);
+      console.log('State:', { projectId, hasTagMapping: !!tagMapping, isUnlocked: isAIUnlocked(), tagIdFromNode });
+
       if (notes.length === 0) return;
 
       // Check if AI is unlocked
@@ -114,20 +117,30 @@ const WritingPane: React.FC<WritingPaneProps> = ({
       setAiLoading(loadingKey);
 
       try {
-        // If we have API access and tag mapping
-        if (projectId && tagMapping) {
-          const tagId = tagMapping.get(tagName);
-          if (tagId) {
-            // Call real API
-            const result = await aiApi.compose(tagId, projectId);
-            const draftText = `## ${tagName}\n\n${result.result}\n\n*(Generated from ${result.notes_used} notes)*`;
-            insertText(draftText);
-            setAiLoading(null);
-            return;
+        // Real Mode: If we have project context, we must use the API
+        if (projectId) {
+          const tagId = tagIdFromNode || (tagMapping ? tagMapping.get(tagName) : undefined);
+          console.log('Tag Lookup:', { tagName, tagId });
+          
+          if (!tagId) {
+             console.error(`Tag ID not found for "${tagName}"`);
+             alert(`Error: Could not find ID for tag "${tagName}". Please refresh the page.`);
+             setAiLoading(null);
+             return;
           }
+
+          // Call real API
+          console.log('Calling API compose...');
+          const result = await aiApi.compose(tagId, projectId);
+          console.log('API Result:', result);
+          const draftText = `## ${tagName}\n\n${result.result}\n\n*(Generated from ${result.notes_used} notes)*`;
+          insertText(draftText);
+          setAiLoading(null);
+          return;
         }
 
-        // Fallback: Mock implementation
+        console.log('Falling back to mock mode (no project/tagMapping)');
+        // Mock Mode Fallback (only if no project/mapping)
         const draftText = `## ${tagName}\n\n[AI Draft based on ${notes.length} notes]\n\nThe literature on ${tagName} suggests a multifaceted perspective. ${notes[0].articleInfo?.authors[0]} (${notes[0].articleInfo?.year}) argues that "${notes[0].content.substring(0, 50)}...", which aligns with broader trends in the field. However, nuances exist regarding how these factors interact in specific contexts.`;
         insertText(draftText);
       } catch (error) {
@@ -200,12 +213,12 @@ const WritingPane: React.FC<WritingPaneProps> = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            handleAIDraft(node.name, notes);
+                            handleAIDraft(node.name, notes, node.id);
                         }}
                         disabled={aiLoading === `compose-${node.name}`}
-                        className={`ml-1 p-0.5 rounded transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
+                        className={`ml-1 p-0.5 px-1.5 rounded-full transition-all flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed group ${
                           isAIUnlocked()
-                            ? 'text-purple-400 hover:text-purple-600 hover:bg-purple-50'
+                            ? 'text-purple-500 bg-purple-50 hover:bg-purple-100 hover:pr-2'
                             : 'text-slate-300 hover:text-slate-400 hover:bg-slate-50'
                         }`}
                         title={isAIUnlocked() ? `Generate AI Draft for ${node.name}` : 'AI features locked - unlock in Settings'}
@@ -213,7 +226,10 @@ const WritingPane: React.FC<WritingPaneProps> = ({
                         {aiLoading === `compose-${node.name}` ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         ) : isAIUnlocked() ? (
-                          <Bot className="w-3.5 h-3.5" />
+                          <>
+                            <Bot className="w-3.5 h-3.5" />
+                            <span className="max-w-0 overflow-hidden group-hover:max-w-[100px] transition-all duration-300 text-[10px] font-medium whitespace-nowrap">AI Compose</span>
+                          </>
                         ) : (
                           <Lock className="w-3.5 h-3.5" />
                         )}

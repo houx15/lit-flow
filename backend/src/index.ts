@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { createProjectRoutes } from './routes/projects';
 import { createTagRoutes } from './routes/tags';
-import { createArticleRoutes } from './routes/articles';
+import { createProjectArticleRoutes, createGlobalArticleRoutes } from './routes/articles';
 import { createNoteRoutes } from './routes/notes';
 import { createWritingRoutes } from './routes/writing';
 import { createAIRoutes } from './routes/ai';
@@ -57,7 +57,8 @@ app.use('/api/*', authMiddleware);
 // Initialize protected routes
 app.route('/api/projects', createProjectRoutes());
 app.route('/api/projects', createTagRoutes());
-app.route('/api/projects', createArticleRoutes());
+app.route('/api/projects', createProjectArticleRoutes());
+app.route('/api/articles', createGlobalArticleRoutes());
 app.route('/api/projects', createNoteRoutes());
 app.route('/api/projects', createWritingRoutes());
 app.route('/api/ai', createAIRoutes());

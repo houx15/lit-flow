@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FileText, ExternalLink, Edit3, Trash2, Save, X, RefreshCw, AlertCircle } from 'lucide-react';
 import { Article } from '../types';
+import { articleApi } from '../utils/api';
 import NoteCard from './NoteCard';
 import { articleToRaw, parseArticleRaw, articleToRaw as regenerateRaw } from '../utils/parsers';
 import { AlertDialog } from './Modal';
@@ -70,7 +71,7 @@ const ArticleBlock: React.FC<ArticleBlockProps> = ({
     }
   };
 
-  const fetchMetadataMock = () => {
+  const fetchMetadataMock = async () => {
       // 1. Parse current content to understand what we have
       const currentParsed = parseArticleRaw(editContent, article.id);
 
@@ -80,14 +81,29 @@ const ArticleBlock: React.FC<ArticleBlockProps> = ({
           return;
       }
 
-      setMetadataError(null);
+      setMetadataError("Fetching metadata...");
 
-      // 3. Update metadata fields (Simulating API response)
-      // In a real app, this would use the URL to fetch from backend
-      currentParsed.title = 'Gender Dynamics in Digital Spaces';
-      currentParsed.authors = ['Smith, J.', 'Doe, A.'];
-      currentParsed.year = '2023';
-      currentParsed.journal = 'Journal of Digital Soc';
+      try {
+        // 3. Call API
+        const metadata = await articleApi.fetchMetadata(currentParsed.url);
+        
+        if (metadata) {
+           if (metadata.title) currentParsed.title = metadata.title;
+           if (metadata.authors && metadata.authors.length > 0) currentParsed.authors = metadata.authors;
+           if (metadata.year) currentParsed.year = metadata.year.toString();
+           if (metadata.journal) currentParsed.journal = metadata.journal;
+           
+           setMetadataError(null);
+        } else {
+           setMetadataError("No metadata found");
+        }
+      } catch (err) {
+         console.error("Metadata fetch error:", err);
+         // Fallback to mock data if API fails (optional, but maybe confusing if we want real data)
+         // For now, just show error
+         setMetadataError("Failed to fetch metadata");
+         return;
+      }
 
       // 4. Regenerate the raw string. This replaces old metadata lines while keeping notes intact.
       const newRaw = regenerateRaw(currentParsed);

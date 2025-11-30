@@ -8,18 +8,30 @@ compatibility_date = "2023-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "litflow-db"
-database_id = "YOUR_DATABASE_ID_HERE" # Run: npx wrangler d1 create litflow-db
+database_id = "61ac0e12-f636-4156-8767-78a4015dfe27" # Run: npx wrangler d1 create litflow-db
 
 [env.production]
 name = "litflow-backend"
 [[env.production.d1_databases]]
 binding = "DB"
 database_name = "litflow-db"
-database_id = "YOUR_DATABASE_ID_HERE"
+database_id = "61ac0e12-f636-4156-8767-78a4015dfe27"
 
 [env.development]
 name = "litflow-backend-dev"
 [[env.development.d1_databases]]
 binding = "DB"
 database_name = "litflow-db-dev"
-database_id = "YOUR_DEV_DATABASE_ID_HERE" # Run: npx wrangler d1 create litflow-db-dev
+database_id = "28a1e7a4-b160-472f-a444-d4745294916d" # Run: npx wrangler d1 create litflow-db-dev
+
+[observability]
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = false
+persist = true
+head_sampling_rate = 1

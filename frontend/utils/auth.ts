@@ -51,7 +51,7 @@ export function isAuthenticated(): boolean {
  */
 export async function login(email: string, password: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const API_URL = import.meta.env.VITE_API_URL || '';
+    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8787';
     const response = await fetch(`${API_URL}/api/auth/login`, {
       method: 'POST',
       headers: {
@@ -81,7 +81,7 @@ export async function login(email: string, password: string): Promise<{ success:
  */
 export async function register(email: string, password: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const API_URL = import.meta.env.VITE_API_URL || '';
+    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8787';
     const response = await fetch(`${API_URL}/api/auth/register`, {
       method: 'POST',
       headers: {
@@ -123,7 +123,7 @@ export async function verifyToken(): Promise<boolean> {
   }
 
   try {
-    const API_URL = import.meta.env.VITE_API_URL || '';
+    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8787';
     const response = await fetch(`${API_URL}/api/auth/verify`, {
       method: 'POST',
       headers: {

@@ -60,8 +60,10 @@ export function useProject(): UseProjectResult {
 
       // Build tag name -> ID mapping
       const mapping = new Map<string, string>();
+      const idToNameMap = new Map<string, string>();
       tagsListRes.tags.forEach(tag => {
         mapping.set(tag.name, tag._id);
+        idToNameMap.set(tag._id, tag.name);
       });
       setTagMapping(mapping);
 
@@ -78,21 +80,18 @@ export function useProject(): UseProjectResult {
 
       // For now, convert articles directly
       const convertedArticles = articlesRes.articles.map((art: any) => {
-        // Build a temporary tag map from note data
-        const tempTagMap: any = {};
 
-        // Convert notes and build article with rawContent
         const notes = (art.notes || []).map((note: any) => ({
-          id: note._id,
+          id: note.id,
           content: note.content,
-          tags: note.tag_ids?.map((tid: string) => tempTagMap[tid] || 'Unknown') || [],
-          tag_ids: note.tag_ids || [],
-          articleId: art._id,
+          tags: note.tags.map((t: any) => t.name),  // ✔ use backend tags
+          tag_ids: note.tags.map((t: any) => t.id), // ✔ if needed
+          articleId: art.id,
         }));
-
+      
         const article: Article = {
-          id: art._id,
-          _id: art._id,
+          id: art.id,
+          _id: art.id,
           title: art.title,
           url: art.url,
           authors: art.authors || [],
@@ -100,13 +99,12 @@ export function useProject(): UseProjectResult {
           journal: art.journal || '',
           notes,
         };
-
-        // Generate rawContent
+      
         article.rawContent = articleToRaw(article);
-
+      
         return article;
       });
-
+      
       setArticles(convertedArticles);
 
       // Fetch writing
@@ -152,6 +150,15 @@ export function useProject(): UseProjectResult {
     try {
       await tagApi.update(project.id, markdown);
       setTagMarkdown(markdown);
+
+      // Refresh tag mapping to get IDs for any new tags
+      const tagsListRes = await tagApi.list(project.id);
+      const mapping = new Map<string, string>();
+      tagsListRes.tags.forEach(tag => {
+        console.log(tag)
+        mapping.set(tag.name, tag.id);
+      });
+      setTagMapping(mapping);
     } catch (err: any) {
       console.error('Error updating tags:', err);
       setError(err.message || 'Failed to update tags');
@@ -162,12 +169,11 @@ export function useProject(): UseProjectResult {
   // Create article
   const createArticle = useCallback(async (articleData: Partial<Article>): Promise<Article> => {
     if (!project) throw new Error('No project loaded');
-
+  
     try {
-      // Parse raw content if provided
       const rawContent = articleData.rawContent || '';
       const { metadata, notesRaw } = parseRawContent(rawContent);
-
+  
       const res = await articleApi.create(project.id, {
         title: metadata.title || articleData.title || 'Untitled',
         url: metadata.url || articleData.url || '',
@@ -176,40 +182,49 @@ export function useProject(): UseProjectResult {
         journal: metadata.journal || articleData.journal,
         notes_raw: notesRaw,
       });
-
-      // Check for warnings (auto-created tags)
-      if (res.warnings && res.warnings.length > 0) {
+  
+      // warnings
+      if (res.warnings?.length > 0) {
         const autoCreatedWarning = res.warnings.find((w: any) => w.note_index === -1);
-        if (autoCreatedWarning && autoCreatedWarning.unknown_tags.length > 0) {
-          alert(`Auto-created new tags: ${autoCreatedWarning.unknown_tags.join(', ')}\n\nThese tags have been added as top-level tags in your tag tree.`);
+        if (autoCreatedWarning?.unknown_tags?.length > 0) {
+          alert(`Auto-created tags: ${autoCreatedWarning.unknown_tags.join(', ')}`);
         }
       }
-
-      // Convert response to frontend format
+  
+      // ✔ 正确处理 notes
       const notes = (res.notes || []).map((note: any) => ({
-        id: note._id,
+        id: note.id,
         content: note.content,
-        tags: note.tag_ids?.map((tid: string) => 'Tag') || [], // TODO: resolve tag names
-        tag_ids: note.tag_ids || [],
-        articleId: res.article._id,
+        order: note.order,
+  
+        articleId: note.article_id,
+  
+        // 展示时使用 tag 名字
+        tags: note.tags.map((t: any) => t.name),
+  
+        // 需要 tag ids 时用
+        tag_ids: note.tags.map((t: any) => t.id),
+  
+        _raw: note,
       }));
-
+  
       const newArticle: Article = {
-        id: res.article._id,
-        _id: res.article._id,
+        id: res.article.id,
+        _id: res.article.id,
+  
         title: res.article.title,
         url: res.article.url,
         authors: res.article.authors || [],
         year: res.article.year?.toString() || '',
         journal: res.article.journal || '',
+  
         notes,
       };
-
+  
       newArticle.rawContent = articleToRaw(newArticle);
-
-      // Add to local state
+  
       setArticles(prev => [newArticle, ...prev]);
-
+  
       return newArticle;
     } catch (err: any) {
       console.error('Error creating article:', err);
@@ -246,16 +261,26 @@ export function useProject(): UseProjectResult {
 
       // Convert response
       const notes = (res.notes || []).map((note: any) => ({
-        id: note._id,
+        id: note.id || note._id,
         content: note.content,
-        tags: note.tag_ids?.map((tid: string) => 'Tag') || [],
-        tag_ids: note.tag_ids || [],
-        articleId: res.article._id,
+        tags: note.tags 
+            ? note.tags.map((t: any) => t.name) 
+            : (note.tag_ids?.map((tid: string) => {
+                if (!tagMapping) return 'Unknown';
+                for (const [name, tagId] of tagMapping.entries()) {
+                    if (String(tagId) === String(tid)) return name;
+                }
+                return 'Unknown';
+            }) || []),
+        tag_ids: (note.tags 
+            ? note.tags.map((t: any) => t.id) 
+            : (note.tag_ids || [])),
+        articleId: res.article.id || res.article._id,
       }));
 
       const updatedArticle: Article = {
-        id: res.article._id,
-        _id: res.article._id,
+        id: res.article.id || res.article._id,
+        _id: res.article._id || res.article.id,
         title: res.article.title,
         url: res.article.url,
         authors: res.article.authors || [],

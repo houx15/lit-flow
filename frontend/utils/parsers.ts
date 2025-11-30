@@ -124,6 +124,7 @@ export const parseArticleRaw = (rawText: string, existingId: string): Article =>
 /**
  * Converts an Article object back to Raw Text for editing
  */
+
 export const articleToRaw = (article: Article): string => {
   let raw = `Title: ${article.title}\n`;
   if (article.url) raw += `URL: ${article.url}\n`;
@@ -131,10 +132,11 @@ export const articleToRaw = (article: Article): string => {
   if (article.year) raw += `Year: ${article.year}\n`;
   if (article.journal) raw += `Journal: ${article.journal}\n`;
   
-  raw += '\n'; // Spacer before notes
+  raw += '\n';         // 空行
+  raw += '---\n\n';    // 👈 新增：metadata 与第一条 note 的分界线
 
   article.notes.forEach((note, index) => {
-    if (index > 0) raw += '\n---\n\n';
+    if (index > 0) raw += '\n---\n\n'; // note 之间的分界
     raw += note.content;
     if (note.tags.length > 0) {
       raw += `\n> ${note.tags.join(', ')}`;

@@ -136,8 +136,11 @@ export function createAIRoutes() {
       const user_id = getUserId(c);
       const body = await c.req.json<AIComposeRequest>();
 
-      if (!body.tag_id || !body.project_id) {
-        return c.json({ error: 'tag_id and project_id are required' }, 400);
+      const tag_id = Number(body.tag_id);
+      const project_id = Number(body.project_id);
+
+      if (!tag_id || !project_id) {
+        return c.json({ error: 'tag_id and project_id are required and must be numbers' }, 400);
       }
 
       const config = await getAIConfig(c, user_id);
@@ -153,7 +156,7 @@ export function createAIRoutes() {
 
       // Get tag name
       const tag = await db.prepare('SELECT * FROM tags WHERE id = ? AND user_id = ?')
-        .bind(body.tag_id, user_id)
+        .bind(tag_id, user_id)
         .first<Tag>();
 
       if (!tag) {
@@ -167,7 +170,7 @@ export function createAIRoutes() {
         WHERE n.project_id = ? AND nt.tag_id = ? AND n.user_id = ?
         ORDER BY n.created_at ASC
       `)
-      .bind(body.project_id, body.tag_id, user_id)
+      .bind(project_id, tag_id, user_id)
       .all<Note>();
       
       const notes = notesResult.results;

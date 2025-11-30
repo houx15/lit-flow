@@ -13,7 +13,7 @@ import { PromptDialog, AlertDialog, ConfirmDialog } from './components/Modal';
 import { isAuthenticated, logout } from './utils/auth';
 
 // Toggle between mock data and real API
-const USE_MOCK_DATA = import.meta.env.VITE_USE_MOCK_DATA === 'true';
+const USE_MOCK_DATA = false; // import.meta.env.VITE_USE_MOCK_DATA === 'true';
 
 const App: React.FC = () => {
   // Authentication state
@@ -76,10 +76,13 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
   const [mockArticles, setMockArticles] = useState<Article[]>(initialData.articles);
   const [mockWriting, setMockWriting] = useState(initialData.writing);
 
+  // Local (unsaved) articles state
+  const [localArticles, setLocalArticles] = useState<Article[]>([]);
+
   // Use mock or real data based on config
   const project = USE_MOCK_DATA ? mockProject : apiProject;
   const tagMarkdown = USE_MOCK_DATA ? mockTagMarkdown : apiTagMarkdown;
-  const articles = USE_MOCK_DATA ? mockArticles : apiArticles;
+  const articles = USE_MOCK_DATA ? mockArticles : [...localArticles, ...(Array.isArray(apiArticles) ? apiArticles : [])];
   const writing = USE_MOCK_DATA ? mockWriting : apiWriting;
 
   const [mode, setMode] = useState<AppMode>(AppMode.READING);
@@ -169,8 +172,22 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
 
 
   // --- Computed ---
-  // Parse the tag tree dynamically for the UI
-  const tagTree = useMemo(() => parseTagTree(tagMarkdown), [tagMarkdown]);
+  // Parse the tag tree dynamically for the UI and hydrate with IDs
+  const tagTree = useMemo(() => {
+    const tree = parseTagTree(tagMarkdown);
+    
+    if (!apiTagMapping) return tree;
+
+    const hydrate = (nodes: any[]): any[] => {
+        return nodes.map(node => ({
+            ...node,
+            id: apiTagMapping.get(node.name),
+            children: hydrate(node.children || [])
+        }));
+    };
+
+    return hydrate(tree);
+  }, [tagMarkdown, apiTagMapping]);
 
   // Flatten tags for the Quick Add Selector & Checking existence
   const allTags = useMemo(() => {
@@ -247,13 +264,9 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
     if (USE_MOCK_DATA) {
       setMockArticles([newArticle, ...mockArticles]);
     } else {
-      try {
-        const created = await apiCreateArticle(newArticle);
-        setNewArticleId(created.id);
-      } catch (err) {
-        console.error('Failed to create article:', err);
-        return;
-      }
+      // Add to local unsaved articles instead of calling API immediately
+      setLocalArticles(prev => [newArticle, ...prev]);
+      setNewArticleId(id);
     }
 
     if (USE_MOCK_DATA) {
@@ -270,16 +283,39 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
     if (USE_MOCK_DATA) {
       setMockArticles(mockArticles.map(a => a.id === updated.id ? updated : a));
     } else {
-      try {
-        await apiUpdateArticle(updated);
-      } catch (err) {
-        console.error('Failed to update article:', err);
-        return;
+      // Check if it's a new local article being saved for the first time
+      if (String(updated.id).startsWith('new-')) {
+        try {
+           // Create new article via API
+           const created = await apiCreateArticle(updated);
+           
+           // Remove from localArticles
+           setLocalArticles(prev => prev.filter(a => a.id !== updated.id));
+           
+           // Note: apiCreateArticle automatically adds the new real article to apiArticles via the hook
+           
+           // If this was the currently editing article, clear the ID or update it?
+           // Better to clear it since we are done editing
+           if (updated.id === newArticleId) {
+             setNewArticleId(null);
+           }
+        } catch (err) {
+           console.error('Failed to create article:', err);
+           showAlert('Error', 'Failed to create article. Please ensure URL is provided.', 'error');
+           return; // Stop execution if failed
+        }
+      } else {
+        try {
+          await apiUpdateArticle(updated);
+        } catch (err) {
+          console.error('Failed to update article:', err);
+          return;
+        }
       }
     }
 
     // Clear newArticleId if this was a newly created article that's now been saved
-    if (updated.id === newArticleId) {
+    if (updated.id === newArticleId && !String(updated.id).startsWith('new-')) {
       setNewArticleId(null);
     }
 
@@ -768,16 +804,24 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
                         <div className="text-xs font-semibold text-slate-400 px-3 py-1 uppercase tracking-wider">Switch Project</div>
                     </div>
                     <div className="max-h-[300px] overflow-y-auto p-1">
-                        {projectsList.map(p => (
-                            <button
-                                key={p.id}
-                                onClick={() => handleSwitchProject(p.id || p._id!)}
-                                className={`w-full text-left px-3 py-2 text-sm rounded-md flex items-center justify-between group ${(p.id === project?.id || p._id === project?._id) ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50'}`}
-                            >
-                                <span className="truncate">{p.name}</span>
-                                {(p.id === project?.id || p._id === project?._id) && <Check className="w-3.5 h-3.5" />}
-                            </button>
-                        ))}
+                        {projectsList.map(p => {
+                            const isSelected = (project?.id && String(p.id) === String(project.id)) || 
+                                             (project?._id && String(p._id) === String(project._id));
+                            return (
+                                <button
+                                    key={p.id || p._id}
+                                    onClick={() => handleSwitchProject(p.id || p._id!)}
+                                    className={`w-full text-left px-3 py-2 text-sm rounded-md flex items-center justify-between group transition-all duration-200 ${
+                                        isSelected 
+                                            ? 'bg-blue-50 text-blue-700 font-medium' 
+                                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                                    }`}
+                                >
+                                    <span className="truncate">{p.name}</span>
+                                    {isSelected && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                                </button>
+                            );
+                        })}
                     </div>
                     <div className="p-2 border-t border-slate-50 bg-slate-50">
                          <button
@@ -893,7 +937,7 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
             {(sidebarMode === 'tags' || activeFilterTag || activeFilterArticleId) && (
                 <div className="p-3 text-xs text-slate-400 bg-slate-50 border-t border-slate-200 text-center truncate">
                     {activeFilterTag && 'Filtering tag: ' + activeFilterTag}
-                    {activeFilterArticleId && 'Filtering article: ...' + activeFilterArticleId.slice(-4)}
+                    {activeFilterArticleId && 'Filtering article: ...' + String(activeFilterArticleId).slice(-4)}
                     {!activeFilterTag && !activeFilterArticleId && 'No filters active'}
                 </div>
             )}
@@ -1000,6 +1044,8 @@ const AuthenticatedApp: React.FC<{ setAuthenticated: (value: boolean) => void }>
                       if (article.id === newArticleId && article.id.startsWith('new-')) {
                         if (USE_MOCK_DATA) {
                           setMockArticles(mockArticles.filter(a => a.id !== article.id));
+                        } else {
+                          setLocalArticles(prev => prev.filter(a => a.id !== article.id));
                         }
                         setNewArticleId(null);
                       }

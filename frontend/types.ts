@@ -23,6 +23,7 @@ export interface Article {
 }
 
 export interface TagNode {
+  id?: string;
   name: string;
   children: TagNode[];
   notes?: Note[]; // Populated during runtime for Writing view

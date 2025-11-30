@@ -16,7 +16,7 @@ import { parseNotes, resolveNoteTags } from '../services/noteParser';
 import { fetchMetadata } from '../services/metadataFetcher';
 import { AppHonoContext } from '../types';
 
-export function createArticleRoutes() {
+export function createProjectArticleRoutes() {
   const app = new Hono<AppHonoContext>();
 
   // GET /api/projects/:pid/articles - List articles with notes
@@ -45,15 +45,48 @@ export function createArticleRoutes() {
         `SELECT n.* FROM notes n
          JOIN articles a ON n.article_id = a.id
          WHERE a.project_id = ? AND a.user_id = ?
-         ORDER BY n.order ASC`
+         ORDER BY n."order" ASC`
       )
       .bind(projectId, user_id)
       .all<Note>();
 
       const allNotes = notesResult.results;
+      
+      // Fetch all tags for these notes (Optimized: 3rd query)
+      const noteIds = allNotes.map(n => n.id).filter(id => id !== undefined);
+      let tagsByNoteId = new Map<number, Tag[]>();
+
+      if (noteIds.length > 0) {
+        // SQLite doesn't support array parameters easily, but D1 bind handles ? placeholders well?
+        // Actually D1 `IN` clause is tricky. 
+        // Let's fetch ALL note_tags for this project/user (filtered by join)
+        const tagsResult = await db.prepare(`
+            SELECT nt.note_id, t.* 
+            FROM note_tags nt
+            JOIN tags t ON nt.tag_id = t.id
+            JOIN notes n ON nt.note_id = n.id
+            JOIN articles a ON n.article_id = a.id
+            WHERE a.project_id = ? AND a.user_id = ?
+        `)
+        .bind(projectId, user_id)
+        .all<any>();
+
+        for (const row of tagsResult.results) {
+            if (!tagsByNoteId.has(row.note_id)) {
+                tagsByNoteId.set(row.note_id, []);
+            }
+            // Extract tag data (excluding note_id)
+            const { note_id, ...tagData } = row;
+            tagsByNoteId.get(row.note_id)!.push(tagData as Tag);
+        }
+      }
+
       const notesByArticle = new Map<number, Note[]>();
       
       for (const note of allNotes) {
+        // Attach tags to note
+        note.tags = tagsByNoteId.get(note.id!) || [];
+
         if (!notesByArticle.has(note.article_id)) {
           notesByArticle.set(note.article_id, []);
         }
@@ -140,6 +173,12 @@ export function createArticleRoutes() {
       return c.json({ error: 'Failed to create article' }, 500);
     }
   });
+
+  return app;
+}
+
+export function createGlobalArticleRoutes() {
+  const app = new Hono<AppHonoContext>();
 
   // GET /api/articles/:id - Get article details
   app.get('/:id', async c => {
@@ -288,8 +327,8 @@ export function createArticleRoutes() {
     }
   });
 
-  // POST /api/metadata/fetch - Fetch metadata from URL
-  app.post('/metadata/fetch', async c => {
+  // POST /api/articles/metadata - Fetch metadata from URL
+  app.post('/metadata', async c => {
     try {
       const body = await c.req.json<{ url: string }>();
 
